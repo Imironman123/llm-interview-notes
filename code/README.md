@@ -55,6 +55,7 @@ python code/run_all_tests.py               # 跑全部
 | [agent/tool_layer.py](agent/tool_layer.py) | 错误分类重试、幂等键推导、熔断状态机 | ★★★★☆ |
 | [agent/context_budget.py](agent/context_budget.py) | token 预算分配、水位触发压缩 | ★★★☆☆ |
 | [agent/judge_calibration.py](agent/judge_calibration.py) | Cohen's kappa、类别不平衡陷阱、位置偏差检测 | ★★★☆☆ |
+| [agent/privacy_gate.py](agent/privacy_gate.py) | 情境完整性策略门、字段最小化、披露账本、累计风险计算 | ★★★★☆ |
 
 ## 使用建议
 
