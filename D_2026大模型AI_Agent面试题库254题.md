@@ -61,7 +61,7 @@
 - 自注意力：每个 token 生成 Q/K/V，用 $QK^\top/\sqrt{d_k}$ 算相关性，softmax 后加权聚合 V；因果掩码保证只能看左边。
 - 多头：把 $d$ 维切成 $h$ 个头并行做注意力，再 concat 过 $W_O$，让不同头学不同子空间（句法、指代、位置等）。
 - FFN：两层线性 + 激活，通常先升维到 $4d$ 再降回；现代用 SwiGLU 门控，参数量约 $3d\cdot d_{ff}$。
-- 残差：$x + F(x)$，给梯度一条恒等通路；Pre-Norm 把 Norm 放在子层入口，训练更稳。
+- 残差： $x + F(x)$，给梯度一条恒等通路；Pre-Norm 把 Norm 放在子层入口，训练更稳。
 - 位置编码：RoPE 通过旋转 Q/K 注入相对位置，支持外推与长上下文扩展。
 - 训练目标：next-token prediction，交叉熵；推理时 KV Cache 复用历史 K/V。
 
@@ -80,7 +80,7 @@
 
 **要点**：
 - Q/K/V 都来自同一个输入的不同线性投影；Q 与 K 决定“看谁”，V 决定“取什么信息”。
-- 点积衡量方向相似度；$\sqrt{d_k}$ 缩放使 $q\cdot k$ 的方差约为 $d_k$，除以 $\sqrt{d_k}$ 后方差归一到 1。
+- 点积衡量方向相似度； $\sqrt{d_k}$ 缩放使 $q\cdot k$ 的方差约为 $d_k$，除以 $\sqrt{d_k}$ 后方差归一到 1。
 - softmax 按行归一化，每个 query 对所有 key 的权重和为 1；因果掩码把未来位置置为 $-\infty$。
 - 多头把表示空间分成多个子空间，等价于多组不同的“检索头”。
 - 从核方法看，注意力是对 $\mathrm{softmax}(q^\top k)$ 这个核的加权平均；线性注意力就是换一个可分解的核。
@@ -162,11 +162,11 @@ if __name__ == "__main__":
 - **15 秒**：标准注意力是 O(n²d) 时间和 O(n²) 显存，瓶颈在长序列。减 KV 头的 MQA、GQA、MLA 省缓存和带宽、不改 n²；稀疏注意力把窗口压到 n·w；线性注意力核分解先算 KᵀV 降到 O(n)。工业界主流是 GQA 加 FlashAttention。
 - **易错**：FlashAttention 不降复杂度，仍算 n² 个分数，只是不物化矩阵。
 
-**速答**：标准自注意力是 $O(n^2 d)$ 时间和 $O(n^2)$ 显存，瓶颈在长序列。降复杂度有四条路线：**减 KV 头**（MQA/GQA/MLA，降的是 KV Cache 与带宽，不改变 $n^2$ 计算）、**稀疏化**（滑窗、块稀疏、BigBird/Longformer，把 $n^2$ 降到 $n\cdot w$）、**低秩/核方法**（Linformer、Performer、Linear Transformer，把 softmax 核分解成 $\phi(q)^\top\phi(k)$，用结合律先算 $K^\top V$，降到 $O(n)$）、**状态空间模型**（Mamba，用递推状态替代全历史注意力，$O(n)$）。工业界最常见的是 GQA + FlashAttention 的组合：前者省显存带宽，后者省 HBM 读写。
+**速答**：标准自注意力是 $O(n^2 d)$ 时间和 $O(n^2)$ 显存，瓶颈在长序列。降复杂度有四条路线：**减 KV 头**（MQA/GQA/MLA，降的是 KV Cache 与带宽，不改变 $n^2$ 计算）、**稀疏化**（滑窗、块稀疏、BigBird/Longformer，把 $n^2$ 降到 $n\cdot w$）、**低秩/核方法**（Linformer、Performer、Linear Transformer，把 softmax 核分解成 $\phi(q)^\top\phi(k)$，用结合律先算 $K^\top V$，降到 $O(n)$）、**状态空间模型**（Mamba，用递推状态替代全历史注意力， $O(n)$）。工业界最常见的是 GQA + FlashAttention 的组合：前者省显存带宽，后者省 HBM 读写。
 
 **要点**：
 - MQA：所有 Q 头共享 1 组 K/V，KV Cache 缩到 $1/h$，质量略降。
-- GQA：分成 $G$ 组，每组共享 K/V，$G$ 取 8 左右，质量接近 MHA。
+- GQA：分成 $G$ 组，每组共享 K/V， $G$ 取 8 左右，质量接近 MHA。
 - MLA：把 K/V 联合压缩到低维 latent，缓存 latent + 少量 RoPE 分量，压缩率更高。
 - 稀疏注意力：局部窗口 + 全局 token，适合长文档；实现和 kernel 支持是难点。
 - 线性注意力：用特征映射替代 softmax，可并行扫描；长序列高效，但短序列和检索精度常不如 softmax。
@@ -183,13 +183,13 @@ if __name__ == "__main__":
 - **15 秒**：GQA 把 H 个 Q 头分 G 组，组内共享一对 K/V，介于 MHA 和 MQA 之间。KV Cache 和 KV 投影降到 G/H，decode 是 memory-bound，读得少就快，质量只比 MHA 掉一点。分组太小质量明显降，计算仍 O(n²)。
 - **易错**：GQA 是共享头，MLA 是低秩压缩，压缩率更高但实现更难，别混。
 
-**速答**：GQA 把 $H$ 个 Query 头分成 $G$ 组，每组共享一对 K/V 头。它介于 MHA（$G=H$）和 MQA（$G=1$）之间：KV Cache 和 KV 投影的计算量降到 $G/H$，同时保留多组 K/V 的表达能力，质量通常只比 MHA 掉一点点。Llama 2 70B、Llama 3、Qwen2/3、Mistral 都采用 GQA，32 个 Q 头配 8 个 KV 头是常见配置。
+**速答**：GQA 把 $H$ 个 Query 头分成 $G$ 组，每组共享一对 K/V 头。它介于 MHA（ $G=H$）和 MQA（ $G=1$）之间：KV Cache 和 KV 投影的计算量降到 $G/H$，同时保留多组 K/V 的表达能力，质量通常只比 MHA 掉一点点。Llama 2 70B、Llama 3、Qwen2/3、Mistral 都采用 GQA，32 个 Q 头配 8 个 KV 头是常见配置。
 
 **要点**：
-- 显存：每 token 每层 KV 字节数从 $2H d_h b$ 降到 $2G d_h b$，$b$ 为字节数。
+- 显存：每 token 每层 KV 字节数从 $2H d_h b$ 降到 $2G d_h b$， $b$ 为字节数。
 - 带宽：decode 阶段是 memory-bound，KV 读取量直接决定 TPOT。
 - 训练：K/V 投影参数量减少，但注意力计算仍是 $O(n^2)$。
-- 选型：$G$ 太小（如 MQA）质量下降明显；$G=H/4$ 或 $H/8$ 是常见折中。
+- 选型： $G$ 太小（如 MQA）质量下降明显； $G=H/4$ 或 $H/8$ 是常见折中。
 - 与 MLA 的区别：GQA 是“共享头”，MLA 是“低秩压缩”，后者压缩率更高但实现更复杂。
 
 **追问**：GQA 为什么能几乎不掉点？—— 多头注意力的冗余度很高，同一层的多个 Q 头往往关注相似模式；共享 K/V 损失的主要是细粒度差异，而 Q 侧仍保留全部头的多样性。
@@ -203,7 +203,7 @@ if __name__ == "__main__":
 - **15 秒**：Pre-Norm 把 Norm 放子层入口，残差是恒等主干，梯度直通底层，深层好训、对 warmup 不敏感；Post-Norm 放相加之后，精度上限高但深层易爆，要精细初始化和 warmup。大模型基本选 Pre-Norm，末尾再加个 Final Norm。
 - **易错**：别断言 Pre-Norm 精度一定更高；它主要是更好训。
 
-**速答**：Post-Norm 是原版 Transformer 的写法：$x_{l+1}=\mathrm{Norm}(x_l+F(x_l))$，Norm 在残差之后；Pre-Norm 是 $x_{l+1}=x_l+F(\mathrm{Norm}(x_l))$，Norm 在子层入口。Pre-Norm 的残差主路始终是恒等映射，梯度可以无损回传，深层训练更稳、对 warmup 不敏感，但表达能力和最终性能有时略逊；Post-Norm 收敛后性能可能更好，却需要精细的初始化和 warmup，深层容易爆。现代大模型几乎都选 Pre-Norm（GPT-2/3、Llama、Qwen），并在最后加一个 Final Norm。
+**速答**：Post-Norm 是原版 Transformer 的写法： $x_{l+1}=\mathrm{Norm}(x_l+F(x_l))$，Norm 在残差之后；Pre-Norm 是 $x_{l+1}=x_l+F(\mathrm{Norm}(x_l))$，Norm 在子层入口。Pre-Norm 的残差主路始终是恒等映射，梯度可以无损回传，深层训练更稳、对 warmup 不敏感，但表达能力和最终性能有时略逊；Post-Norm 收敛后性能可能更好，却需要精细的初始化和 warmup，深层容易爆。现代大模型几乎都选 Pre-Norm（GPT-2/3、Llama、Qwen），并在最后加一个 Final Norm。
 
 **要点**：
 - Pre-Norm 的残差流方差随层数增长，需要靠初始化/缩放控制；Post-Norm 每层都归一化，方差更稳。
@@ -222,7 +222,7 @@ if __name__ == "__main__":
 - **15 秒**：LayerNorm 对每个 token 去均值、除标准差再仿射；RMSNorm 只做均方根归一化，不去均值、通常没 bias。少一次均值和减法，kernel 更简单、访存少，实测快约 5%–15%，效果相当。代价是低精度下 ε 取值影响稳定性。
 - **易错**：被问为什么不减均值，答实验上影响很小、线性层能吸收偏移，别说成数学等价。
 
-**速答**：LayerNorm 对每个 token 的特征维做去均值、除标准差，再仿射变换：$\mathrm{LN}(x)=\gamma\frac{x-\mu}{\sqrt{\sigma^2+\epsilon}}+\beta$。RMSNorm 只做均方根归一化，不去均值、通常也没有 bias：$\mathrm{RMSNorm}(x)=\gamma\frac{x}{\sqrt{\frac{1}{d}\sum x_i^2+\epsilon}}$。大模型偏爱 RMSNorm 的原因：少一次均值计算和减法，kernel 更简单、显存访问更少，实测速度提升约 5%–15%，而效果与 LayerNorm 相当甚至更稳；Llama、T5、Gemma、Qwen 都用 RMSNorm。
+**速答**：LayerNorm 对每个 token 的特征维做去均值、除标准差，再仿射变换： $\mathrm{LN}(x)=\gamma\frac{x-\mu}{\sqrt{\sigma^2+\epsilon}}+\beta$。RMSNorm 只做均方根归一化，不去均值、通常也没有 bias： $\mathrm{RMSNorm}(x)=\gamma\frac{x}{\sqrt{\frac{1}{d}\sum x_i^2+\epsilon}}$。大模型偏爱 RMSNorm 的原因：少一次均值计算和减法，kernel 更简单、显存访问更少，实测速度提升约 5%–15%，而效果与 LayerNorm 相当甚至更稳；Llama、T5、Gemma、Qwen 都用 RMSNorm。
 
 **要点**：
 - LayerNorm 的均值中心化对特征偏移敏感；RMSNorm 只控制尺度，保留方向信息。
@@ -240,11 +240,11 @@ if __name__ == "__main__":
 - **15 秒**：FFN 是升维、激活、降维，中间维通常 4d，约占参数三分之二，是知识存储主要位置。SwiGLU 多一个门控分支，表达力更强，为对齐参数中间维取 8/3 d。Qwen3 用 SwiGLU 配 RMSNorm、GQA、RoPE 和 QK-Norm，MoE 版换成共享加路由专家。
 - **易错**：SwiGLU 中间维按 8/3 d 取整，否则参数量和标准 FFN 对不上。
 
-**速答**：标准 FFN 是“升维—激活—降维”：$\mathrm{FFN}(x)=W_2\,\sigma(W_1x)$，中间维通常是 $4d$。SwiGLU 是门控线性单元：$\mathrm{FFN}(x)=W_2\big(\mathrm{SiLU}(W_1x)\odot W_3x\big)$，多了一个门控分支，表达力更强；为了参数量对齐，中间维取 $\frac{8}{3}d$ 左右。Qwen3 的 FFN 就是 SwiGLU 结构（`gate_proj / up_proj / down_proj`），配合 RMSNorm、GQA、RoPE 和 QK-Norm；MoE 版本则把 FFN 换成“共享专家 + 路由专家”的稀疏结构。
+**速答**：标准 FFN 是“升维—激活—降维”： $\mathrm{FFN}(x)=W_2\,\sigma(W_1x)$，中间维通常是 $4d$。SwiGLU 是门控线性单元： $\mathrm{FFN}(x)=W_2\big(\mathrm{SiLU}(W_1x)\odot W_3x\big)$，多了一个门控分支，表达力更强；为了参数量对齐，中间维取 $\frac{8}{3}d$ 左右。Qwen3 的 FFN 就是 SwiGLU 结构（`gate_proj / up_proj / down_proj`），配合 RMSNorm、GQA、RoPE 和 QK-Norm；MoE 版本则把 FFN 换成“共享专家 + 路由专家”的稀疏结构。
 
 **要点**：
 - FFN 承担大部分参数（约占 Transformer 参数的 2/3），被认为是知识存储的主要位置。
-- SwiGLU 的三个矩阵：$W_1$ 门控、$W_3$ 值、$W_2$ 输出；SiLU 是 $x\cdot\sigma(x)$，平滑且非单调。
+- SwiGLU 的三个矩阵： $W_1$ 门控、 $W_3$ 值、 $W_2$ 输出；SiLU 是 $x\cdot\sigma(x)$，平滑且非单调。
 - 中间维不是越大越好：要平衡参数量、显存和 MFU；Llama 用 $\frac{8}{3}d$ 并向上取整到 128 的倍数。
 - Qwen3 的改进还包括 QK-Norm（对 Q/K 做 RMSNorm）来稳定长训练，以及更细的 MoE 专家划分。
 - 推理时 FFN 是 compute-bound 的主力，量化收益主要来自这里的权重。
@@ -364,9 +364,9 @@ if __name__ == "__main__":
 **速答**：MLA 是 DeepSeek-V2 提出的低秩 KV 压缩注意力。它不直接缓存每头的 K/V，而是先把隐藏状态压到一个低维 latent $c_t$（如 512 维），推理时再用上投影矩阵还原出各头的 K/V；同时把 RoPE 相关的那一小部分 Key 单独保留（decoupled RoPE），避免旋转破坏低秩结构。这样 KV Cache 从 $2H d_h$ 降到 $d_c+d_R$（约 576），压缩近一个数量级，效果还优于 MHA。DeepSeek-V3 继续使用 MLA。
 
 **要点**：
-- 压缩：$c_t=W_{DKV}h_t$，$k_t=W_{UK}c_t$，$v_t=W_{UV}c_t$。
+- 压缩： $c_t=W_{DKV}h_t$， $k_t=W_{UK}c_t$， $v_t=W_{UV}c_t$。
 - 解耦 RoPE：额外算一个小的 $k_t^R$，只对它做旋转，缓存 $c_t$ 和 $k_t^R$。
-- 推理吸收：$W_{UK}$ 可以吸收进 $W_Q$、$W_{UV}$ 吸收进 $W_O$，避免显式物化完整 K/V。
+- 推理吸收： $W_{UK}$ 可以吸收进 $W_Q$、 $W_{UV}$ 吸收进 $W_O$，避免显式物化完整 K/V。
 - 收益：同样显存下更大 batch / 更长上下文；decode 带宽大幅下降。
 - 代价：实现复杂，训练和推理 kernel 需要专门优化。
 
@@ -423,10 +423,10 @@ if __name__ == "__main__":
 **速答**：这条演进线的主线是**省 KV Cache 和 decode 带宽**，不是省注意力计算。MHA 每个 Q 头都有独立 K/V，缓存最大；MQA 让所有 Q 头共享 1 组 K/V，缓存降到 $1/H$，但质量损失明显；GQA 折中成 $G$ 组共享，缓存降到 $G/H$，质量接近 MHA；MLA 进一步把 K/V 压成低维 latent，缓存再降一个数量级，同时用解耦 RoPE 保住位置信息。decode 阶段是 memory-bound，所以谁能让 KV 读得更少，谁就更快。
 
 **要点**：
-- MHA：$2H d_h$ 每 token 每层；质量最好，缓存最贵。
-- MQA：$2d_h$；缓存最省，但多 Q 头挤在一组 K/V 上，表达受限。
-- GQA：$2G d_h$；$G$ 常取 $H/4$ 或 $H/8$，是当前主流。
-- MLA：$d_c+d_R$（如 512+64）；压缩率最高，实现最复杂。
+- MHA： $2H d_h$ 每 token 每层；质量最好，缓存最贵。
+- MQA： $2d_h$；缓存最省，但多 Q 头挤在一组 K/V 上，表达受限。
+- GQA： $2G d_h$； $G$ 常取 $H/4$ 或 $H/8$，是当前主流。
+- MLA： $d_c+d_R$（如 512+64）；压缩率最高，实现最复杂。
 - 共同点：注意力计算仍是 $O(n^2)$，省的是显存容量和 HBM 带宽。
 - 选择：短上下文、小模型可用 MHA；通用大模型用 GQA；极致长上下文/高吞吐用 MLA。
 
@@ -441,7 +441,7 @@ if __name__ == "__main__":
 - **15 秒**：分两类：一类不改数学结果只优化 IO，FlashAttention 靠分块和在线 softmax 不物化 n² 矩阵；一类改结构，GQA/MLA 降 KV 读写，滑窗块稀疏降到 O(nw)，线性注意力把 softmax 核拆成 φ(q)ᵀφ(k)，先算 KᵀV 降到 O(nd²)。主流是 FlashAttention 加 GQA。
 - **易错**：被问 FlashAttention 算不算降复杂度，要答不算，它仍算完整 n² 个分数。
 
-**速答**：分两类。**不改变数学结果、只优化 IO**：FlashAttention 用分块 + 在线 softmax，避免把 $n\times n$ 矩阵写回 HBM；PagedAttention 管 KV 分页；chunked prefill 平滑调度。**改变计算结构**：GQA/MQA/MLA 降 KV 读写；滑窗/块稀疏注意力把复杂度降到 $O(nw)$；线性注意力用核函数分解 $\mathrm{softmax}(q^\top k)\approx\phi(q)^\top\phi(k)$，先算 $\phi(K)^\top V$（$d\times d$），再乘 $\phi(Q)$，复杂度降到 $O(nd^2)$；Mamba 等状态空间模型用递推状态做到 $O(n)$。工业界主流是 FlashAttention + GQA，线性注意力在长序列场景逐步落地。
+**速答**：分两类。**不改变数学结果、只优化 IO**：FlashAttention 用分块 + 在线 softmax，避免把 $n\times n$ 矩阵写回 HBM；PagedAttention 管 KV 分页；chunked prefill 平滑调度。**改变计算结构**：GQA/MQA/MLA 降 KV 读写；滑窗/块稀疏注意力把复杂度降到 $O(nw)$；线性注意力用核函数分解 $\mathrm{softmax}(q^\top k)\approx\phi(q)^\top\phi(k)$，先算 $\phi(K)^\top V$（ $d\times d$），再乘 $\phi(Q)$，复杂度降到 $O(nd^2)$；Mamba 等状态空间模型用递推状态做到 $O(n)$。工业界主流是 FlashAttention + GQA，线性注意力在长序列场景逐步落地。
 
 **要点**：
 - FlashAttention：tiling + recompute + online softmax，显存从 $O(n^2)$ 降到 $O(n)$，速度提升来自减少 HBM 读写。
@@ -526,7 +526,7 @@ if __name__ == "__main__":
 
 **要点**：
 - CNN：局部、层级、平移等变；适合图像和低资源场景；深层也能扩大感受野。
-- Transformer：全局注意力，$O(n^2)$；适合长程依赖和大规模预训练。
+- Transformer：全局注意力， $O(n^2)$；适合长程依赖和大规模预训练。
 - 混合趋势：ConvNeXt、ViT + 卷积 stem、Swin 的窗口注意力。
 - BERT：双向编码器，MLM 掩码预测，适合 NLU/分类/抽取。
 - GPT：Decoder-only，causal LM，适合生成。
@@ -942,7 +942,7 @@ if __name__ == "__main__":
 
 **要点**：
 - 权重：14GB / TP。
-- KV：$2\cdot L\cdot H_{kv}\cdot d_h\cdot b$ 每 token，再除以 TP。
+- KV： $2\cdot L\cdot H_{kv}\cdot d_h\cdot b$ 每 token，再除以 TP。
 - 激活：随 batch×seq 增长，decode 阶段较小，prefill 阶段较大。
 - CUDA context：每卡约 0.5–1GB；CUDA graph 另算。
 - 通信缓冲：TP/PP 的 all-reduce/all-gather buffer。
@@ -962,7 +962,7 @@ if __name__ == "__main__":
 **速答**：权重显存 = 参数量 × 每参数字节数 ÷ TP 度。7B BF16 是 14GB；TP=2 每卡 7GB，TP=4 每卡 3.5GB，TP=8 每卡 1.75GB。实际还要加 KV、激活、通信缓冲和框架开销，通常按 1.2–1.5 倍留余量。7B 部署策略：单卡能放下时优先单卡或 TP=2，跨节点用 DP 复制扩吞吐；需要长上下文/大 batch 时再提高 TP；TP 组放在 NVLink 域内，跨机用 PP 或 DP。
 
 **要点**：
-- 公式：$M_w = P \times b / TP$。
+- 公式： $M_w = P \times b / TP$。
 - 7B：FP16/BF16 14GB、INT8 7GB、INT4 3.5GB。
 - TP 通信：每层 attention/FFN 后有 all-reduce，TP 越大通信占比越高。
 - 拓扑：TP 在节点内（NVLink），PP/DP 跨节点。
@@ -1153,12 +1153,12 @@ if __name__ == "__main__":
 - **15 秒**：LoRA 假设微调增量是低秩的，把 ΔW 分解成 BA，r 远小于原维度，只更新 A、B，基座冻结。初始化 A 随机、B 置零，保证开始时增量为零。好处是参数降到千分之一量级、显存存储大降、多任务可插拔、合并后推理无延迟。表达受限，但小数据更稳。
 - **易错**：别把初始化反了，A 随机、B 置零才让初始增量为零；秩要配 alpha 和数据。
 
-**速答**：LoRA 假设微调增量是低秩的，把 $\Delta W$ 分解成 $BA$，其中 $B\in\mathbb{R}^{d\times r}$、$A\in\mathbb{R}^{r\times k}$，$r\ll\min(d,k)$；前向是 $h=Wx+\frac{\alpha}{r}BAx$，训练只更新 $A,B$，基座 $W$ 冻结。初始化通常 $A$ 随机高斯、$B$ 置零，保证训练开始时增量为 0。好处：可训练参数降到千分之一量级、显存和存储大降、多任务可插拔、合并后推理无额外延迟、对基座扰动小、减轻遗忘。
+**速答**：LoRA 假设微调增量是低秩的，把 $\Delta W$ 分解成 $BA$，其中 $B\in\mathbb{R}^{d\times r}$、 $A\in\mathbb{R}^{r\times k}$， $r\ll\min(d,k)$；前向是 $h=Wx+\frac{\alpha}{r}BAx$，训练只更新 $A,B$，基座 $W$ 冻结。初始化通常 $A$ 随机高斯、 $B$ 置零，保证训练开始时增量为 0。好处：可训练参数降到千分之一量级、显存和存储大降、多任务可插拔、合并后推理无额外延迟、对基座扰动小、减轻遗忘。
 
 **要点**：
 - 秩 $r$、缩放 $\alpha$、学习率是三个关键超参。
 - 目标模块：q/k/v/o、gate/up/down 全加通常效果最好，成本也高。
-- 可合并：$W'=W+\frac{\alpha}{r}BA$，推理零开销。
+- 可合并： $W'=W+\frac{\alpha}{r}BA$，推理零开销。
 - 多租户：一个基座 + 多个 LoRA，动态加载。
 - 与全量：LoRA 表达受限，但数据量不大时足够，且更稳。
 - QLoRA：基座 4-bit，LoRA 仍 BF16。
@@ -1218,7 +1218,7 @@ if __name__ == "__main__":
 **速答**：RLHF 三步：① SFT 得到初始策略；② 用同一 prompt 采样多个回答，让人（或强模型）做 pairwise 偏好标注，按 Bradley–Terry 训练奖励模型 $r_\phi$；③ 用 PPO 优化策略，奖励 = RM 分数 − β·KL(π‖π_ref)，同时训练 critic 估计价值。RM 数据构建：prompt 要多样、覆盖真实分布；每个 prompt 采 2–4 个回答做对比；标注指南明确“有用/无害/诚实”的优先级；多人标注看一致性，去重、去低质、补难例。
 
 **要点**：
-- RM loss：$-\log\sigma(r(y_w)-r(y_l))$，pairwise 排序。
+- RM loss： $-\log\sigma(r(y_w)-r(y_l))$，pairwise 排序。
 - PPO 四模型：actor、critic、reward、reference；显存开销大。
 - KL 惩罚防止策略跑偏、刷奖励。
 - 数据：pair 比 pointwise 更稳；要覆盖边界和安全场景。
@@ -1260,7 +1260,7 @@ if __name__ == "__main__":
 **速答**：DPO 的核心改进是把 RLHF 的两阶段（训 RM + PPO）合并成一个**离线分类式损失**：直接最大化“偏好回答相对参考模型的概率提升”大于“被拒回答”的程度，不需要采样、RM 和 critic。优势是简单、稳定、显存小、复现容易。注意事项：偏好数据质量决定上限；β 控制与参考模型的偏离；学习率要小；要防长度偏置和过拟合；训练数据要覆盖目标分布；最好保留 SFT 混合防止能力退化。
 
 **要点**：
-- 损失：$-\log\sigma\big(\beta\log\frac{\pi(y_w)}{\pi_{ref}(y_w)}-\beta\log\frac{\pi(y_l)}{\pi_{ref}(y_l)}\big)$。
+- 损失： $-\log\sigma\big(\beta\log\frac{\pi(y_w)}{\pi_{ref}(y_w)}-\beta\log\frac{\pi(y_l)}{\pi_{ref}(y_l)}\big)$。
 - β 大 → 更保守；β 小 → 更激进，容易跑偏。
 - 参考模型要固定，别边训边更新。
 - 数据：pair 质量、去噪、平衡长度、覆盖安全。
@@ -1304,7 +1304,7 @@ if __name__ == "__main__":
 **要点**：
 - 采样：每个 prompt 多条回复，组内比较。
 - 优势：组内标准化，天然基线，降方差。
-- 损失：$\min(\rho A,\ \mathrm{clip}(\rho,1-\epsilon,1+\epsilon)A)$ + KL。
+- 损失： $\min(\rho A,\ \mathrm{clip}(\rho,1-\epsilon,1+\epsilon)A)$ + KL。
 - 无 critic：省一个模型和 value 训练。
 - 奖励：规则（答案匹配、单测）或 RM。
 - 前提：SFT 冷启动保证格式和基本能力。
@@ -1320,7 +1320,7 @@ if __name__ == "__main__":
 - **15 秒**：优势等于回报减基线。PPO 用 critic 估价值走 GAE；GRPO 用同 prompt 组内奖励均值作基线、按标准差归一化。直接用 reward 不行，因为方差太大，绝对分受难度影响，模型分不清这回答比平均好多少。减基线后期望不变但方差变小，学得更稳。
 - **易错**：基线只降方差、不改期望；组内全对或全错时优势为零，没学习信号，要过滤。
 
-**速答**：优势 = 回报 − 基线。PPO 用 critic 估 $V(s)$，$A_t=\sum\gamma\lambda\delta$（GAE）；GRPO 用同一 prompt 组内奖励的均值作基线，$A_i=(r_i-\bar r)/\sigma_r$。直接用 reward 不行，因为策略梯度的方差太大：奖励的绝对高低受任务难度影响，模型无法判断“这个回答比平均好多少”；减去基线后，高于平均的动作被强化、低于平均的被抑制，方差更小、学习更稳。
+**速答**：优势 = 回报 − 基线。PPO 用 critic 估 $V(s)$， $A_t=\sum\gamma\lambda\delta$（GAE）；GRPO 用同一 prompt 组内奖励的均值作基线， $A_i=(r_i-\bar r)/\sigma_r$。直接用 reward 不行，因为策略梯度的方差太大：奖励的绝对高低受任务难度影响，模型无法判断“这个回答比平均好多少”；减去基线后，高于平均的动作被强化、低于平均的被抑制，方差更小、学习更稳。
 
 **要点**：
 - 基线不改变期望，只降方差。
@@ -1341,10 +1341,10 @@ if __name__ == "__main__":
 - **15 秒**：策略梯度要用当前策略样本估期望，但一批数据会更新多步，所以用新旧概率比做重要性采样，把旧分布期望修正到新分布。新旧差别大时比值方差爆炸、估计不可靠，PPO 用 clip 把比值压在 1±ε 当信任域，用偏差换稳定。差别极大时直接失效该重采。
 - **易错**：clip 和 KL 都是信任域手段，clip 卡概率比更硬、KL 更平滑，常一起用。
 
-**速答**：策略梯度要用**当前策略**的样本估计当前策略的期望，但 PPO/GRPO 会用旧策略采一批数据、更新多步，于是需要重要性采样把旧分布下的期望修正到新分布：$w=\pi_\theta(a|s)/\pi_{old}(a|s)$。新旧策略差别大时，$w$ 的方差会爆炸，估计不可靠；所以 PPO 用 clip 把 ratio 限制在 $[1-\epsilon,1+\epsilon]$，本质是信任域，牺牲一点偏差换稳定性。差别极大时，重要性采样基本失效，应该重新采样。
+**速答**：策略梯度要用**当前策略**的样本估计当前策略的期望，但 PPO/GRPO 会用旧策略采一批数据、更新多步，于是需要重要性采样把旧分布下的期望修正到新分布： $w=\pi_\theta(a|s)/\pi_{old}(a|s)$。新旧策略差别大时， $w$ 的方差会爆炸，估计不可靠；所以 PPO 用 clip 把 ratio 限制在 $[1-\epsilon,1+\epsilon]$，本质是信任域，牺牲一点偏差换稳定性。差别极大时，重要性采样基本失效，应该重新采样。
 
 **要点**：
-- 目标：$E_{\pi_\theta}[f]=E_{\pi_{old}}[\frac{\pi_\theta}{\pi_{old}}f]$。
+- 目标： $E_{\pi_\theta}[f]=E_{\pi_{old}}[\frac{\pi_\theta}{\pi_{old}}f]$。
 - 方差随 ratio 偏离 1 迅速增大。
 - PPO clip：限制更新幅度，防止策略崩。
 - GRPO 同样用 ratio + clip。
@@ -1361,13 +1361,13 @@ if __name__ == "__main__":
 - **15 秒**：两者本质都是 on-policy，数据由当前或稍旧策略采样；PPO 允许一批数据更新多个 epoch，靠重要性比和 clip 修正，是近似 on-policy。critic 是价值网络，输入 prompt 加已生成前缀，用回归损失拟合 GAE 或折扣回报，常配 value clip 防更新过猛。
 - **易错**：critic 的偏差会污染优势估计；共享骨干省显存但独立更稳，显存翻倍。
 
-**速答**：两者本质都是 **on-policy**：数据由当前（或稍旧的）策略采样；PPO 允许用一批数据更新多个 epoch，靠重要性比和 clip 修正，属于“近似 on-policy”，不是真正的异策略。Critic 是一个价值网络，输入状态（prompt + 已生成前缀），输出价值估计，用回归损失训练：$L_V=\mathbb{E}[(V_\psi(s_t)-\hat R_t)^2]$，$\hat R_t$ 用 GAE 或折扣回报；常配合 value clip 防更新过猛。
+**速答**：两者本质都是 **on-policy**：数据由当前（或稍旧的）策略采样；PPO 允许用一批数据更新多个 epoch，靠重要性比和 clip 修正，属于“近似 on-policy”，不是真正的异策略。Critic 是一个价值网络，输入状态（prompt + 已生成前缀），输出价值估计，用回归损失训练： $L_V=\mathbb{E}[(V_\psi(s_t)-\hat R_t)^2]$， $\hat R_t$ 用 GAE 或折扣回报；常配合 value clip 防更新过猛。
 
 **要点**：
 - on-policy：采样策略与优化策略一致或非常接近。
 - PPO 的“多 epoch”依赖 ratio + clip，偏离太大就失效。
 - critic 与 actor 共享/独立骨干都可，独立更稳但显存翻倍。
-- GAE：$\delta_t=r_t+\gamma V(s_{t+1})-V(s_t)$，$A_t=\sum(\gamma\lambda)^k\delta_{t+k}$。
+- GAE： $\delta_t=r_t+\gamma V(s_{t+1})-V(s_t)$， $A_t=\sum(\gamma\lambda)^k\delta_{t+k}$。
 - GRPO 没有 critic，用组内基线替代。
 - critic 的偏差会直接污染优势估计。
 
@@ -1382,13 +1382,13 @@ if __name__ == "__main__":
 - **15 秒**：两者形式都约束策略和参考模型分布距离，但估计和位置不同。KL 是策略下 log 策略减 log 参考的期望。PPO 常用逐 token 的 k3 估计，无偏非负；GRPO 也多用逐 token，但有的放 reward 扣、有的放 loss 加。放 reward 会进优势做塑形，放 loss 是直接正则、梯度更集中。
 - **易错**：k1 估计有偏且可能为负；k3 形式是 e^Δ−Δ−1，非负低方差，别答反。
 
-**速答**：形式上都约束策略与参考模型的分布距离，但估计方式和放置位置不同。KL 定义是 $\mathrm{KL}(\pi_\theta\|\pi_{ref})=\mathbb{E}_{\pi_\theta}[\log\pi_\theta-\log\pi_{ref}]$；PPO 常用逐 token 的 k3 估计（无偏、非负），GRPO 也常用同样的逐 token KL，但有的实现把它放进 loss 作正则，有的把它从 reward 里扣（$r_t-\beta \mathrm{KL}_t$）。放 reward 里会进入优势/信用分配，逐 token 塑形更强；放 loss 里是直接正则，梯度更集中、实现更简单。PPO 传统上放 reward（KL penalty），GRPO/DeepSeek 系列多放 loss。
+**速答**：形式上都约束策略与参考模型的分布距离，但估计方式和放置位置不同。KL 定义是 $\mathrm{KL}(\pi_\theta\|\pi_{ref})=\mathbb{E}_{\pi_\theta}[\log\pi_\theta-\log\pi_{ref}]$；PPO 常用逐 token 的 k3 估计（无偏、非负），GRPO 也常用同样的逐 token KL，但有的实现把它放进 loss 作正则，有的把它从 reward 里扣（ $r_t-\beta \mathrm{KL}_t$）。放 reward 里会进入优势/信用分配，逐 token 塑形更强；放 loss 里是直接正则，梯度更集中、实现更简单。PPO 传统上放 reward（KL penalty），GRPO/DeepSeek 系列多放 loss。
 
 **要点**：
-- k1 估计：$\log\pi_\theta-\log\pi_{ref}$，有偏、可能为负。
-- k3 估计：$e^{\Delta}-\Delta-1$，$\Delta=\log\pi_{ref}-\log\pi_\theta$，非负、低方差。
-- 放 reward：$r'=r-\beta\sum_t \mathrm{KL}_t$，影响 advantage。
-- 放 loss：$L=L_{pg}+\beta\sum_t \mathrm{KL}_t$，直接惩罚。
+- k1 估计： $\log\pi_\theta-\log\pi_{ref}$，有偏、可能为负。
+- k3 估计： $e^{\Delta}-\Delta-1$， $\Delta=\log\pi_{ref}-\log\pi_\theta$，非负、低方差。
+- 放 reward： $r'=r-\beta\sum_t \mathrm{KL}_t$，影响 advantage。
+- 放 loss： $L=L_{pg}+\beta\sum_t \mathrm{KL}_t$，直接惩罚。
 - β 控制保守程度；太大不探索，太小学坏。
 - 逐 token vs 序列级：粒度影响信用分配。
 
@@ -1787,7 +1787,7 @@ RAG 的题看起来多，其实就一条主线：**入库质量 → 召回覆盖
 **速答**：先区分“数据库”和“索引算法”。Milvus 是分布式向量数据库，支持 HNSW/IVF/PQ/GPU，适合海量向量；ES 是搜索引擎，支持 BM25 + dense_vector，适合混合检索和强过滤；pgvector 适合已有 Postgres、中小规模。索引上：HNSW 是分层可导航小世界图，查询快、内存大、构建慢；IVF_FLAT 先聚类再搜少数簇，内存省、召回依赖 nprobe；PQ 进一步压缩向量，省内存但损精度。
 
 **要点**：
-- HNSW：$M$ 控制连接数，`efConstruction` 建图质量，`efSearch` 查询召回/延迟。
+- HNSW： $M$ 控制连接数，`efConstruction` 建图质量，`efSearch` 查询召回/延迟。
 - IVF：`nlist` 簇数，`nprobe` 查询簇数；nprobe 越大越准越慢。
 - PQ：把向量切段量化，压缩 4–64 倍，适合亿级。
 - Milvus：云原生、分片、多索引、GPU。
@@ -5324,11 +5324,11 @@ RAG 的题看起来多，其实就一条主线：**入库质量 → 召回覆盖
 **速答**：MHA 的完整实现见 **Q3**，MoE 的完整实现见 **Q27**，两段代码都可直接运行。这里只强调面试要点：MHA 四步（投影拆头 → 缩放点积 → mask/softmax → 合并投影），cross-attention 只是 Q 来自解码端、K/V 来自编码端；MoE 是 token 级 top-k 路由 + 加权专家输出 + 负载均衡辅助损失，注意 gate 用 softmax、专家循环要处理空命中。
 
 **要点**：
-- MHA 复杂度：$O(n^2 d)$ 时间、$O(n^2)$ 分数矩阵。
+- MHA 复杂度： $O(n^2 d)$ 时间、 $O(n^2)$ 分数矩阵。
 - 缩放因子 $\sqrt{d_{head}}$，不是 $\sqrt{d_{model}}$。
 - mask 用 `-inf`，softmax 前加。
 - MoE 激活维度是 token，不是 batch。
-- 负载均衡：$E\cdot\sum f_i p_i$。
+- 负载均衡： $E\cdot\sum f_i p_i$。
 - 生产实现用 scatter/gather + capacity factor。
 
 **追问**：手写时最容易错哪？—— head 维重排（view/transpose 顺序）、mask 形状广播、softmax 维度；写完用 `torch.allclose` 和官方 `nn.MultiheadAttention` 对拍。
@@ -5586,7 +5586,7 @@ if __name__ == "__main__":
 - **15 秒**：层序用队列，每层先记长度再弹出这一层。接雨水用双指针维护左右最大高度，每次移动较矮的那边并累加差值，时间 O(n)、空间 O(1)。最长无重复子串用滑动窗口加哈希记录上次位置，重复且在上次位置之后就跳 left。
 - **易错**：接雨水双指针是先移动较矮边再更新最大高度和水；子串里哈希位置早于 left 时不能跳。
 
-**速答**：层序用队列按层计数；接雨水用双指针 + 左右最大高度，$O(n)$ 时间、$O(1)$ 空间；最长无重复子串用滑动窗口 + 哈希记录上次位置。
+**速答**：层序用队列按层计数；接雨水用双指针 + 左右最大高度， $O(n)$ 时间、 $O(1)$ 空间；最长无重复子串用滑动窗口 + 哈希记录上次位置。
 
 ```python
 from collections import deque
@@ -5641,7 +5641,7 @@ if __name__ == "__main__":
     print(longest_unique("abcabcbb"))                     # 3
 ```
 
-**追问**：接雨水还有别的解法吗？—— 单调栈（按行）或前缀最大值数组（$O(n)$ 空间）；双指针最省空间、最好写。
+**追问**：接雨水还有别的解法吗？—— 单调栈（按行）或前缀最大值数组（ $O(n)$ 空间）；双指针最省空间、最好写。
 
 **深入**：[A 手撕章节](A_Transformer_CNN_RNN_192真题分类解答.md)
 
@@ -5711,7 +5711,7 @@ if __name__ == "__main__":
     print(my_sqrt(8), my_sqrt(9))        # 2 3
 ```
 
-**追问**：路径总和 III 为什么用前缀和？—— 暴力枚举起点是 $O(n^2)$；前缀和把“路径和=target”转成“两个前缀和之差=target”，$O(n)$。
+**追问**：路径总和 III 为什么用前缀和？—— 暴力枚举起点是 $O(n^2)$；前缀和把“路径和=target”转成“两个前缀和之差=target”， $O(n)$。
 
 **深入**：[A 手撕章节](A_Transformer_CNN_RNN_192真题分类解答.md)
 
